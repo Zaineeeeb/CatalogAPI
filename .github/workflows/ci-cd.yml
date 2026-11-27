@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ "main" ]
 
+permissions:
+  contents: read
+  actions: read
+  checks: write
+
 jobs:
   # ====================================================================
   # JOB 1 : Continuous Integration (Build & Unit Tests)
@@ -15,40 +20,53 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Extraction du code source du dépôt
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # 2. Configuration du SDK .NET
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x' # A Adapter selon votre .csproj
+          dotnet-version: '10.0.x'
 
-      # 3. Restauration des dépendances NuGet de la solution
       - name: Restore dependencies
-        run: dotnet restore src/ProductCatalog.Api/ProductCatalog.Api.csproj
+        run: dotnet restore tests/ProductCatalog.Tests/ProductCatalog.Tests.csproj
 
-      # 4. Compilation de la solution en mode Release sans re-restaurer
       - name: Build solution
-        run: dotnet build src/ProductCatalog.Api/ProductCatalog.Api.csproj --configuration Release --no-restore
+        run: dotnet build tests/ProductCatalog.Tests/ProductCatalog.Tests.csproj --configuration Release --no-restore
 
       - name: Run Unit Tests
         run: >
           dotnet test tests/ProductCatalog.Tests/ProductCatalog.Tests.csproj
           --filter "FullyQualifiedName~ProductUnitTests"
+          --no-build
           --configuration Release
           --logger "console;verbosity=detailed"
+          --logger "trx;LogFileName=UnitResults.trx"
+          --results-directory ./TestResults/UnitTests
 
-  # ==========================================================
+      - name: Upload Unit Tests Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-test-results
+          path: ./TestResults/UnitTests/*.trx
+
+      - name: Publish Test Summary
+        uses: dorny/test-reporter@v1
+        if: always()
+        with:
+          name: 'Report - Unit Tests'
+          path: './TestResults/UnitTests/*.trx'
+          reporter: 'dotnet-trx'
+
+  # ====================================================================
   # JOB 2 : Tests d'Intégration avec Service SQL Server
-  # ==========================================================
+  # ====================================================================
   integration-test:
     name: Integration Tests (SQL Server)
     runs-on: ubuntu-latest
-    needs: [unit-tests] # Condition : ne s'exécute QUE si le 1er Job a réussi !
+    needs: [unit-tests]
 
-    # Le conteneur Docker n'est instancié QUE pour ce job
     services:
       sqlserver:
         image: mcr.microsoft.com/mssql/server:2022-latest
@@ -70,7 +88,7 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x' # A Adapter
+          dotnet-version: '10.0.x'
 
       - name: Restore dependencies
         run: dotnet restore tests/ProductCatalog.Tests/ProductCatalog.Tests.csproj
@@ -87,3 +105,20 @@ jobs:
           --no-build
           --configuration Release
           --logger "console;verbosity=detailed"
+          --logger "trx;LogFileName=IntegrationResults.trx"
+          --results-directory ./TestResults/IntegrationTests
+
+      - name: Upload Integration Tests TRX
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: integration-test-results
+          path: ./TestResults/IntegrationTests/*.trx
+
+      - name: Publish Test Summary
+        uses: dorny/test-reporter@v1
+        if: always()
+        with:
+          name: 'Report - Integration Tests'
+          path: './TestResults/IntegrationTests/*.trx'
+          reporter: 'dotnet-trx'
