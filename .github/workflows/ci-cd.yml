@@ -122,3 +122,45 @@ jobs:
           name: 'Report - Integration Tests'
           path: './TestResults/IntegrationTests/*.trx'
           reporter: 'dotnet-trx'
+
+
+  # ====================================================================
+  # JOB 3 : Continuous Delivery (Docker Build & Push vers Docker Hub)
+  # ====================================================================
+  build-and-push-docker:
+    name: Build & Push Docker Image
+    needs: [integration-test]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+
+    steps:
+      - name: Récupérer le code source
+        uses: actions/checkout@v4
+
+      - name: Configurer Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Connexion au registre Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Extraire les métadonnées (Tags et Labels sémantiques)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/productcatalog-api
+          tags: |
+            type=raw,value=latest
+            type=sha,format=short
+            type=ref,event=branch
+
+      - name: Construire et publier l'image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
